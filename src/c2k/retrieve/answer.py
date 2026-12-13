@@ -14,6 +14,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..extract.lexicon import PET_TERMS
 from ..extract.llm import LLMProvider
 from ..extract.prompts import load_prompt
 from ..normalize.lang import detect_lang
@@ -54,15 +55,53 @@ def answer_question(query: str, index: CaseIndex, llm: LLMProvider, topk: int = 
     lang = detect_lang(query)
     hits = index.search(query, topk=topk)
     extras = index.expand(hits)
+    context_ids = [case.case_id for case in extras]
+
+    def handoff() -> Answer:
+        messages = {
+            "en": "I don't have a confirmed past resolution for this; passing it to a human agent.",
+            "ru": "Подтверждённого ответа нет. Передаю вопрос сотруднику.",
+            "th": "ยังไม่มีคำตอบที่ยืนยันได้ ขอส่งต่อให้เจ้าหน้าที่ค่ะ",
+        }
+        return Answer(query, lang, messages.get(lang, messages["en"]), True, [], hits, context_ids)
+
+    if not hits or hits[0].cosine < threshold:
+        return handoff()
+    top = hits[0].case
+    if top.status == "unresolved" or not top.solution:
+        return handoff()
+    if top.topic == "guest_pass" and PET_TERMS.search(query):
+        if not PET_TERMS.search(top.case + " " + top.solution):
+            return handoff()
+
     system = load_prompt("answer")
     payload = {"query": query, "lang": lang, "threshold": threshold,
                "hits": [h.to_dict() for h in hits],
                "context": [{"case_id": c.case_id, "topic": c.topic, "case": c.case, "solution": c.solution} for c in extras]}
     r = llm.complete_json(system, json.dumps(payload, ensure_ascii=False))
-    escalate = bool(r.get("escalate"))
-    if not hits or hits[0].cosine < threshold:
-        escalate = True  # enforced regardless of what the model says
-    based_on = [cid for cid in (r.get("based_on") or []) if cid in index.cases]
-    evidence = [{"case_id": h.case_id, "threads": h.case.member_thread_ids, "evidence_msg_ids": h.case.evidence_msg_ids}
-                for h in hits if h.case_id in based_on]
-    return Answer(query, lang, r.get("answer", ""), escalate, based_on, hits, [c.case_id for c in extras], evidence)
+    # Only the cases supplied in this call can substantiate the answer.
+    primary = {hit.case_id: hit.case for hit in hits if hit.cosine >= threshold}
+    sources = primary | {case.case_id: case for case in extras}
+    if not isinstance(r, dict):
+        return handoff()
+    text = r.get("answer")
+    citations = r.get("based_on")
+    if not isinstance(text, str) or not text.strip() or not isinstance(citations, list):
+        return handoff()
+    if not any(cid in citations for cid in primary):
+        return handoff()
+
+    escalate = r.get("escalate") is not False or top.escalation_flag or top.status == "escalated"
+    evidence = []
+    for cid in citations:
+        if not isinstance(cid, str) or cid not in sources:
+            return handoff()
+        case = sources[cid]
+        if not case.member_thread_ids or not case.evidence_msg_ids:
+            return handoff()
+        if case.status == "unresolved" or not case.solution:
+            return handoff()
+        escalate = escalate or case.escalation_flag or case.status == "escalated"
+        evidence.append({"case_id": cid, "threads": case.member_thread_ids,
+                         "evidence_msg_ids": case.evidence_msg_ids})
+    return Answer(query, lang, text, escalate, citations, hits, context_ids, evidence)

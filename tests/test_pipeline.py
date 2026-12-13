@@ -85,3 +85,38 @@ def test_validate_kb_reports_dangling_refs(synthetic_messages):
     rep = validate_kb(res.canonical, set())
     assert rep["dangling_refs"] == [(res.canonical[0].case_id, "c-deadbeef")]
     assert rep["score"] < 1.0
+
+
+def test_guest_pass_does_not_establish_pet_policy(synthetic_messages):
+    index = run_pipeline(synthetic_messages, config=PipelineConfig(known_names=NAMES)).index
+    llm = MockLLM()
+    guest = answer_question("Can I get a guest pass?", index, llm, threshold=0.45)
+    assert guest.based_on and not guest.escalate
+    pet = answer_question("Can my dog get a guest pass?", index, llm, threshold=0.45)
+    assert pet.escalate and not pet.based_on and not pet.evidence
+    assert pet.text != guest.text
+
+
+def test_model_cannot_override_handoffs_or_cite_unseen_cases(synthetic_messages):
+    index = run_pipeline(synthetic_messages, config=PipelineConfig(known_names=NAMES)).index
+    llm = MockLLM()
+    query = "wifi keeps dropping at my desk on the 3rd floor, what can I do?"
+    hits = index.search(query)
+    visible = {hit.case_id for hit in hits} | {case.case_id for case in index.expand(hits)}
+    unseen = next(cid for cid in index.cases if cid not in visible)
+    reply = {"answer": "Unchecked instructions", "based_on": [unseen], "escalate": False}
+    llm.register("answer", lambda payload: reply)
+    for question in (query, "Can I bring my dog to the office?",
+                     "It's freezing in the open space, can the AC go up a bit?"):
+        result = answer_question(question, index, llm, threshold=0.45)
+        assert result.escalate and result.text != reply["answer"]
+        assert unseen not in result.based_on
+
+    top = hits[0].case
+    reply["based_on"] = [top.case_id]
+    top.escalation_flag = True
+    result = answer_question(query, index, llm, threshold=0.45)
+    assert result.escalate and result.evidence[0]["case_id"] == top.case_id
+    top.evidence_msg_ids = []
+    result = answer_question(query, index, llm, threshold=0.45)
+    assert result.escalate and not result.based_on and result.text != reply["answer"]

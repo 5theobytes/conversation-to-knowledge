@@ -18,7 +18,11 @@ solution], "context": [related / leads_to cases]}`
 4. If `escalation_flag` is true: give the generic part of the answer AND state that a staff
    member must confirm or act.
 5. Reply in the requester's language (`lang`). Keep it short and actionable.
-6. Return the case ids you relied on; that is the audit trail.
+6. Cite at least one matching hit at or above the threshold. Cite related cases only
+   as additional support. Never cite an ID outside the provided evidence.
+7. Check that material details of the request are covered by the evidence. For example,
+   a policy for human visitors does not establish whether animals are allowed. If a
+   required detail is missing, return no citations and escalate.
 
 ## Output
 `{"answer": "...", "based_on": ["c-...", ...], "escalate": true|false}`

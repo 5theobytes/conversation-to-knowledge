@@ -46,11 +46,11 @@ calibrated heuristic.
 ## Quickstart
 
 ```bash
-git clone <this repo> && cd conversation-to-knowledge
+git clone https://github.com/5theobytes/conversation-to-knowledge.git && cd conversation-to-knowledge
 python -m pip install pytest            # the pipeline itself is stdlib-only
 python scripts/make_synthetic.py        # regenerate demo_data/ (seeded, reproducible)
 python demo.py                          # offline end-to-end run, writes out/demo/
-python -m pytest -q                     # 40 tests
+python -m pytest -q
 ```
 
 Python 3.11+. To plug in a real model, implement `LLMProvider` (or use the
@@ -146,7 +146,7 @@ be reproduced from this repository:
   accuracy figure is claimed here: the final base was not independently
   evaluated and the evaluation set was small and client-specific.
 
-What this repository demonstrates instead: 40 unit and end-to-end tests on
+This repository includes unit and end-to-end tests on
 the deterministic modules, and an offline run that drops the planted noise
 threads for the right reasons and keeps raw personal data out of every record.
 

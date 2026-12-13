@@ -19,6 +19,14 @@ TOPIC_WHITELIST = [
 # the KB answer can never be final, the request must go to a human.
 SENSITIVE_TOPICS = {"access_card", "invoice_billing", "locker_request", "membership_change", "mail_package"}
 
+# A visitor pass alone does not establish the coworking space's animal policy.
+PET_TERMS = re.compile(
+    r"\b(?:dogs?|cats?|pets?|pupp(?:y|ies)|kittens?|animals?|service animals?)\b"
+    r"|\b(?:собак|кошк|питомц|животн|щенк)\w*|สุนัข|หมา|แมว|สัตว์เลี้ยง",
+    re.IGNORECASE,
+)
+
+
 # keyword -> topic (multilingual, lowercase substrings)
 TOPIC_KEYWORDS: dict[str, list[str]] = {
     "wifi_access": ["wifi", "wi-fi", "internet", "\u0438\u043d\u0442\u0435\u0440\u043d\u0435\u0442", "ไวไฟ", "อินเทอร์เน็ต", "network", "\u0441\u0435\u0442\u044c"],
