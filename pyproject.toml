@@ -21,3 +21,12 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[tool.coverage.run]
+branch = true
+source = ["src/c2k", "scripts", "demo"]
+
+[tool.coverage.report]
+exclude_lines = []
+partial_branches = []
+fail_under = 100

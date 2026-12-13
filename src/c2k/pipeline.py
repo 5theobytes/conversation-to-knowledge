@@ -102,7 +102,16 @@ def run_pipeline(messages: list[Message], llm: LLMProvider | None = None, embedd
     engine = engine or default_engine()
     cfg = config or PipelineConfig()
     drops: list[DropRecord] = []
-    by_id = {m.msg_id: m for m in messages}
+    # Both evidence and exported records use integer IDs. Never silently
+    # combine exports with chat-local numbering.
+    by_id = {}
+    for message in messages:
+        if message.msg_id in by_id:
+            raise ValueError(
+                f"Duplicate msg_id {message.msg_id}. Assign globally unique IDs "
+                "and remap reply_to in each chat before importing."
+            )
+        by_id[message.msg_id] = message
 
     threads = build_threads(messages)
     verdicts = run_needs_help(threads, by_id, llm, drops)

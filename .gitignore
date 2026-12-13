@@ -7,3 +7,6 @@ build/
 dist/
 .env
 out/
+
+.coverage
+.coverage.*

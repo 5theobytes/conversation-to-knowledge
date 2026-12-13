@@ -59,14 +59,42 @@ Python 3.11+. To plug in a real model, implement `LLMProvider` (or use the
 `SentenceTransformerEmbedder()` from `src/c2k/cluster/embed.py`.
 
 ```python
+from demo import KNOWN_NAMES
+from c2k.extract.llm import MockLLM
 from c2k.ingest import load_messages
 from c2k.pipeline import run_pipeline, PipelineConfig
 from c2k.retrieve import answer_question
 
 res = run_pipeline(load_messages("demo_data/synthetic_messages.jsonl"),
-                   config=PipelineConfig(known_names=[...]))
-print(answer_question("wifi keeps dropping at my desk", res.index, llm=...).render())
+                   config=PipelineConfig(known_names=KNOWN_NAMES))
+print(answer_question("wifi keeps dropping at my desk", res.index, llm=MockLLM(), threshold=0.45).render())
 ```
+
+### Import identity
+
+Each message must have a globally unique integer `msg_id`. If an export restarts
+numbering per chat, assign a distinct integer to every (chat_id, msg_id) pair
+and rewrite reply_to within its original chat before calling run_pipeline.
+Ambiguous inputs are rejected before model calls. Separate clusters with the
+same title receive distinct IDs so their evidence stays attached to the right case.
+
+## Offline test coverage
+
+Run from the repository root. The following versions were tested with Python
+3.12. The tests replace the optional model SDKs with local doubles. They check
+the adapter calls and response handling without credentials or a network.
+
+```bash
+python -m pip install pytest==8.3.3 coverage==7.18.0
+python -m coverage run -m pytest -q
+python -m coverage report -m
+python -m coverage json -o out/coverage.json
+python -c 'import json; t = json.load(open("out/coverage.json"))["totals"]; print(t); assert t["missing_lines"] == t["missing_branches"] == t["excluded_lines"] == 0'
+```
+
+The settings in `pyproject.toml` measure statements and branches in
+`src/c2k/`, `scripts/` and `demo.py`. The report fails below 100%. The last
+command checks exact counts, including exclusions, independently of rounding.
 
 ## Demo output
 

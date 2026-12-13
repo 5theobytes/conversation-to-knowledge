@@ -8,6 +8,7 @@ deterministic.
 """
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import json
 import re
@@ -43,6 +44,13 @@ def merge_clusters(clusters: list[Cluster], raws: list[RawCase], llm: LLMProvide
                 for m in members]}
             merged = llm.complete_json(system, json.dumps(payload, ensure_ascii=False))
         out.append(assemble(cl, members, merged))
+    # Different clusters can have identical titles. Preserve existing IDs
+    # for unique titles, and distinguish collisions independently of input order.
+    counts = Counter(case.case_id for case in out)
+    for case in out:
+        if counts[case.case_id] > 1:
+            members_key = json.dumps(sorted(case.raw_ids)).encode()
+            case.case_id += "-" + hashlib.sha256(members_key).hexdigest()[:16]
     return out
 
 

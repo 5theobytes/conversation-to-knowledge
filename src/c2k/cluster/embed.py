@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import re
 import zlib
+from abc import abstractmethod
 from typing import Protocol, Sequence
 
 TOKEN_RE = re.compile(r"\w+", re.UNICODE)
@@ -22,7 +23,9 @@ Vector = list[float]
 class Embedder(Protocol):
     name: str
 
-    def embed(self, texts: Sequence[str]) -> list[Vector]: ...
+    @abstractmethod
+    def embed(self, texts: Sequence[str]) -> list[Vector]:
+        """Return one L2-normalized vector per input, in the same order."""
 
 
 def cosine(a: Vector, b: Vector) -> float:

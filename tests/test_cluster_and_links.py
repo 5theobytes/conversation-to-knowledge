@@ -84,3 +84,66 @@ def test_utterance_index_and_graph():
     assert g["_stats"]["edges_by_type"] == {"INSTANCE_OF": 1, "RESOLVED_BY": 1, "MENTIONS_VOLATILE": 1}
     cy = to_cypher(g)
     assert "MERGE (n:Case {case_id:" in cy and "MERGE (a)-[:RESOLVED_BY]->(b)" in cy
+
+
+def test_merge_skips_stale_clusters_and_preserves_only_available_resolution():
+    from c2k.canonicalize.merge import merge_clusters
+    from c2k.extract.llm import MockLLM
+
+    raws = [raw("r1", "wifi_access", "Wifi signal drops.", status="unresolved", sol=None),
+            raw("r2", "wifi_access", "Wifi signal drops.", ts=10)]
+    clusters = [Cluster("stale", "wifi_access", ["deleted"]), Cluster("wifi", "wifi_access", ["r1", "r2"])]
+    model = MockLLM()
+    case, = merge_clusters(clusters, raws, model)
+    assert [task for task, _ in model.calls] == ["merge"]
+    assert case.instances_count == clusters[1].size == 2
+    assert case.status == "resolved" and case.solution == raws[1].solution
+
+
+def test_utterances_keep_earliest_spelling_and_add_later_thread_ids():
+    r = raw("r1", "wifi_access", "Wifi signal drops.")
+    case = assemble(Cluster("wifi", r.topic, [r.raw_id]), [r], None)
+    case.question_records = [
+        {"text": "wifi  down", "ts": 5, "thread_id": "c:5"},
+        {"text": "  ", "ts": 1, "thread_id": "c:1"},
+        {"text": "Wifi down", "ts": 2, "thread_id": "c:2"},
+    ]
+    entry = build_utterance_index([case])[case.case_id]
+    assert entry["utterances"] == [{"text": "Wifi down", "ts": 2, "lang": "en",
+                                    "thread_id": "c:2", "also_seen_in": ["c:5"]}]
+
+
+def test_links_without_model_and_graph_without_dangling_edges():
+    from c2k.canonicalize.links import build_links
+
+    raws = [raw("r1", "wifi_access", "Wifi drops at desk one.", sol=None),
+            raw("r2", "wifi_access", "Wifi drops at desk two.", ts=5)]
+    a, b = [assemble(Cluster(r.raw_id, r.topic, [r.raw_id]), [r], None) for r in raws]
+    build_links([a, b], HashingEmbedder(), None)
+    assert a.related_case_ids == [b.case_id] and b.related_case_ids == [a.case_id]
+    assert a.leads_to_case_ids == b.leads_to_case_ids == []
+    a.related_case_ids.append("deleted")
+    b.leads_to_case_ids.append("deleted")
+    graph = build_graph([a, b])
+    assert graph["_stats"]["edges_by_type"] == {"RELATED_TO": 2, "INSTANCE_OF": 2, "RESOLVED_BY": 1}
+    ids = {n["id"] for n in graph["nodes"]}
+    assert all(e["to"] in ids and e["from"] in ids for e in graph["edges"])
+
+
+def test_cypher_literal_formatting_escapes_values_inside_lists():
+    from c2k.canonicalize.graph import _cyp
+
+    assert _cyp([None, True, 0.25, "O'Brien\nA\\B"]) == r"[null, true, 0.25, 'O\'Brien A\\B']"
+
+
+def test_kb_report_distinguishes_each_violation_on_the_same_case():
+    from c2k.validate.kb_checks import validate_kb
+
+    r = raw("r1", "access_card", "Card lost.", oq="", status="unresolved", sol="Agent handled the request.")
+    case = assemble(Cluster("card", r.topic, [r.raw_id]), [r], None)
+    case.leads_to_case_ids.append(case.case_id)
+    report = validate_kb([case], {"access_card"})
+    for key in ("self_links", "escalation_flag_topic_violations", "meta_solution_violations",
+                "missing_utterances", "unresolved_with_solution"):
+        assert report[key] == [case.case_id]
+    assert report["n_violations"] == 5 and report["score"] == 0.75

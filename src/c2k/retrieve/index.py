@@ -41,6 +41,8 @@ class CaseIndex:
     def build(cls, cases: list[CanonicalCase], embedder: Embedder) -> "CaseIndex":
         idx = cls(embedder=embedder)
         for c in cases:
+            if c.case_id in idx.cases:
+                raise ValueError(f"Duplicate case_id {c.case_id} in retrieval index")
             idx.cases[c.case_id] = c
             idx.rows.append((c.case_id, "case", f"{c.topic} | {c.case}"))
             for q in c.original_questions:

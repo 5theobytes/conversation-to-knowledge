@@ -83,3 +83,46 @@ def test_sessions_multi_overlap_dropped():
     sessions, drops = cut_sessions(msgs)
     assert sessions == []
     assert drops and drops[0].reason == "multi_overlap"
+
+
+def test_ingest_infers_roles_by_distinct_chat_and_ignores_empty_rows(tmp_path):
+    from c2k.ingest.loader import load_messages
+    from c2k.io import write_jsonl
+
+    rows = [msg("c", 1, 1, "u1", "Привет"), msg("c", 2, 2, "u1", "Принтер сломан"),
+            msg("c", 3, 3, "system", "Member joined"), msg("c", 4, 4, "staff", "Try again"),
+            msg("d", 5, 5, "staff", "Hello"), msg("d", 6, 6, "u1", "  ")]
+    path = tmp_path / "unlabelled.jsonl"
+    records = [row.to_dict() for row in rows]
+    for record in records:
+        del record["from_role"]
+    write_jsonl(path, records)
+    with path.open("a", encoding="utf-8") as file:
+        file.write("\n # export footer\n")
+
+    messages = load_messages(path)
+    assert [m.from_role for m in messages] == ["requester", "requester", "system", "agent", "agent"]
+    assert [m.lang for m in messages] == ["ru", "ru", "en", "en", "en"]
+    assert all(m.from_role == "requester" for m in load_messages(path, infer_roles=False))
+    sessions, drops = cut_sessions(messages)
+    assert not drops
+    assert sessions[0].to_dict()["participant_ids"] == ["staff", "u1"]
+    assert [s.msg_ids for s in sessions] == [[1, 2, 4], [5]]
+    assert [t.msg_ids for t in build_threads(messages)] == [[1, 2, 4]]
+
+
+def test_thread_ignores_unknown_role_between_request_and_reply():
+    rows = [msg("c", 1, 0, "u1", "wifi down"), msg("c", 2, 5, "bot", "typing", role="event"),
+            msg("c", 3, 8, "a1", "Please reconnect")]
+    thread, = build_threads(rows)
+    assert thread.msg_ids == [1, 3]
+
+
+def test_configured_latin_marker_preserves_script_priority(monkeypatch):
+    import re
+    from c2k.normalize.lang import LATIN_MARKERS
+
+    monkeypatch.setitem(LATIN_MARKERS, "es", re.compile(r"\bhola\b", re.I))
+    assert detect_lang("Hola, wifi") == "es"
+    assert detect_lang("hola, привет") == "ru"
+    assert detect_lang("holanda") == "en"

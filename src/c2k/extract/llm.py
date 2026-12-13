@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+from abc import abstractmethod
 from typing import Any, Callable, Protocol
 
 TASK_RE = re.compile(r"<!--\s*task:\s*([a-z_]+)\s*-->")
@@ -26,9 +27,13 @@ TASK_RE = re.compile(r"<!--\s*task:\s*([a-z_]+)\s*-->")
 class LLMProvider(Protocol):
     name: str
 
-    def complete(self, system: str, user: str, max_tokens: int = 1024) -> str: ...
+    @abstractmethod
+    def complete(self, system: str, user: str, max_tokens: int = 1024) -> str:
+        """Return the provider's text response to the prompt and payload."""
 
-    def complete_json(self, system: str, user: str, max_tokens: int = 1024) -> dict[str, Any]: ...
+    @abstractmethod
+    def complete_json(self, system: str, user: str, max_tokens: int = 1024) -> dict[str, Any]:
+        """Return the parsed JSON object for the requested task."""
 
 
 def parse_task(system: str) -> str:

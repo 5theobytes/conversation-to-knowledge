@@ -27,3 +27,12 @@ def test_has_raw_volatile_ignores_placeholders():
     assert has_raw_volatile("fee of <amount> on <date>") == []
     assert "amount" in has_raw_volatile("fee of 45 USD")
     assert "name" in has_raw_volatile("ask Tomas", names=["Tomas Vega"])
+
+
+def test_keep_time_preserves_only_clock_and_backstop_detects_unmasked_fields():
+    text = "10:15 mail a@example.invalid on 2031-12-01 for card 1234 5678 9012 or ID 1234567890123456"
+    assert has_raw_volatile(text) == ["email", "card", "date", "id"]
+    clean = scrub(text, keep_time=True)
+    assert clean.text == "10:15 mail <email> on <date> for card <card_number> or ID <id_number>"
+    assert not has_raw_volatile(clean.text)
+    assert scrub(text).text.startswith("<time> ")

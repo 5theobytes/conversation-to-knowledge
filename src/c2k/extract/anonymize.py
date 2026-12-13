@@ -34,6 +34,20 @@ class ScrubResult:
     kinds: list[str] = field(default_factory=list)
 
 
+def _name_patterns(names: list[str] | None):
+    # Match complete names before any individual part, across all entries.
+    # Avoid masking unrelated short words when handling initials.
+    terms = set()
+    for name in names or ():
+        parts = name.split()
+        if parts:
+            terms.add(" ".join(parts))
+            terms.update(p for p in parts if len(p) >= 3)
+    for term in sorted(terms, key=lambda t: (-len(t), t)):
+        body = r"\s+".join(map(re.escape, term.split()))
+        yield re.compile(r"(?<!\w)" + body + r"(?!\w)", re.IGNORECASE)
+
+
 def scrub(text: str, names: list[str] | None = None, keep_time: bool = False) -> ScrubResult:
     kinds: list[str] = []
     t = text or ""
@@ -53,15 +67,8 @@ def scrub(text: str, names: list[str] | None = None, keep_time: bool = False) ->
         sub(TIME_RE, "<time>", "time")
     sub(PHONE_RE, "<phone_number>", "phone")
     sub(LONG_DIGITS_RE, "<id_number>", "id")
-    for n in names or []:
-        for part in {n, n.split()[0]}:
-            if len(part) < 3:
-                continue
-            rx = re.compile(r"(?<!\w)" + re.escape(part) + r"(?!\w)", re.IGNORECASE)
-            new = rx.sub("<person_name>", t)
-            if new != t:
-                kinds.append("name")
-                t = new
+    for pattern in _name_patterns(names):
+        sub(pattern, "<person_name>", "name")
     t = re.sub(r"\s{2,}", " ", t).strip()
     return ScrubResult(t, sorted(set(kinds)))
 
@@ -78,10 +85,10 @@ def has_raw_volatile(text: str, names: list[str] | None = None) -> list[str]:
         found.append("amount")
     if DATE_RE.search(t):
         found.append("date")
+    if PHONE_RE.search(t):
+        found.append("phone")
     if LONG_DIGITS_RE.search(t):
         found.append("id")
-    for n in names or []:
-        if re.search(r"(?<!\w)" + re.escape(n.split()[0]) + r"(?!\w)", t, re.IGNORECASE):
-            found.append("name")
-            break
+    if any(pattern.search(t) for pattern in _name_patterns(names)):
+        found.append("name")
     return found

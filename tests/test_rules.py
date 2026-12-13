@@ -113,3 +113,48 @@ def test_engine_short_circuits_and_explains():
     e.disable("b")
     assert e.evaluate({}).failed_rule == "c"
     assert "b" not in e.names()
+
+
+def test_engine_insert_before_and_missing_target_keep_first_failure_in_batch():
+    engine = RuleEngine()
+    engine.add("solution", R["reject_no_solution"])
+    engine.add("pii", R["reject_pii_leak"], before="solution")
+    engine.add("greeting", R["reject_greeting_as_case"], before="not_registered")
+    assert engine.names() == ["pii", "solution", "greeting"]
+    valid = base()
+    leaked = base(solution=None, question_records=[None, {"text": "Call Mira"}])
+    greeting = base(case="Hello")
+    kept, dropped = engine.filter([valid, leaked, greeting], CTX)
+    assert kept == [valid]
+    assert [(item, v.failed_rule) for item, v in dropped] == [(leaked, "pii"), (greeting, "greeting")]
+
+
+def test_reactive_clarification_depends_on_who_triggered_it():
+    rule = R["reject_agent_triggered_reactive_clarification"]
+    question = "Do you mean the printer near reception?"
+    assert not rule(base(initiated_by="agent_action_triggered", original_question=question), CTX)[0]
+    assert rule(base(initiated_by="requester", original_question=question), CTX)[0]
+    independent = base(initiated_by="agent_action_triggered", original_question="How do I reset the printer?")
+    assert rule(independent, CTX)[0]
+
+
+def test_grounding_skips_missing_source_but_requires_real_tokens_when_available():
+    rule = R["reject_oq_not_in_evidence"]
+    ctx = RuleContext(messages={1: msg("c", 1, 0, "u", "The printer jammed again"),
+                                2: msg("c", 2, 1, "a", "Cleared it.")})
+    assert rule(base(original_question=""), ctx)[0]
+    assert rule(base(evidence_msg_ids=[2]), ctx)[0]
+    assert not rule(base(original_question="<amount>"), ctx)[0]
+    assert rule(base(original_question="printer jammed", evidence_msg_ids=[]), ctx)[0]
+    assert not rule(base(original_question="printer offline"), ctx)[0]
+
+
+def test_composite_rule_requires_both_length_and_three_domains():
+    rule = R["reject_composite_multi_topic"]
+    case = base(case="wifi invoice printer", solution="details " * 146)
+    assert rule(case, CTX)[0]
+    case["solution"] += "more"
+    ok, reason = rule(case, CTX)
+    assert not ok and "3 domains" in reason
+    case["case"] = "wifi invoice details"
+    assert rule(case, CTX)[0]

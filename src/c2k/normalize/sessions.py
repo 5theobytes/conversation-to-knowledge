@@ -33,8 +33,8 @@ def cut_sessions(messages: list[Message], gap_s: int = GAP_S) -> tuple[list[Sess
                 _emit(chunk, sessions, drops)
                 chunk = []
             chunk.append(m)
-        if chunk:
-            _emit(chunk, sessions, drops)
+        # Each chat comes from at least one message, including after a gap.
+        _emit(chunk, sessions, drops)
     return sessions, drops
 
 
